@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Profi Kalkulačka Složeného Úročení</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --primary: #2563eb;
+            --bg: #f8fafc;
+            --card: #ffffff;
+            --text: #1e293b;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: 1fr 2fr;
+            gap: 20px;
+        }
+        @media (max-width: 768px) { .grid { grid-template-columns: 1fr; } }
+        .card {
+            background: var(--card);
+            padding: 25px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
+        }
+        .input-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-weight: 600; font-size: 0.9rem; }
+        input, select {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            box-sizing: border-box;
+        }
+        button {
+            width: 100%;
+            padding: 12px;
+            background: var(--primary);
+            color: white;
+            border: none;
+            border-radius: 6px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        button:hover { background: #1d4ed8; }
+        .stats {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-top: 20px;
+        }
+        .stat-box {
+            background: #eff6ff;
+            padding: 15px;
+            border-radius: 8px;
+            text-align: center;
+        }
+        .stat-value { font-size: 1.2rem; font-weight: bold; color: var(--primary); }
+        canvas { margin-top: 20px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🚀 Investiční kalkulačka</h1>
+    
+    <div class="grid">
+        <div class="card">
+            <div class="input-group">
+                <label>Počáteční investice (Kč)</label>
+                <input type="number" id="initial" value="10000">
+            </div>
+            <div class="input-group">
+                <label>Měsíční příspěvek (Kč)</label>
+                <input type="number" id="monthly" value="2000">
+            </div>
+            <div class="input-group">
+                <label>Doba spoření (roky)</label>
+                <input type="number" id="years" value="20">
+            </div>
+            <div class="input-group">
+                <label>Roční zhodnocení (%)</label>
+                <input type="number" id="return" value="7" step="0.1">
+            </div>
+            <div class="input-group">
+                <label>Průměrná inflace (%)</label>
+                <input type="number" id="inflation" value="3" step="0.1">
+            </div>
+            <div class="input-group">
+                <label>Frekvence úročení</label>
+                <select id="frequency">
+                    <option value="12">Měsíčně</option>
+                    <option value="4">Kvartálně</option>
+                    <option value="1">Ročně</option>
+                </select>
+            </div>
+            <hr>
+            <p style="font-size: 0.8rem; color: #64748b;">Zvyšování příspěvků (Step-up):</p>
+            <div class="grid" style="grid-template-columns: 1fr 1fr; gap: 5px;">
+                <div class="input-group">
+                    <label>Každých (let)</label>
+                    <input type="number" id="stepYears" value="5">
+                </div>
+                <div class="input-group">
+                    <label>O částku (Kč)</label>
+                    <input type="number" id="stepAmount" value="500">
+                </div>
+            </div>
+            <button onclick="calculate()">Vypočítat</button>
+        </div>
+
+        <div class="card">
+            <div class="stats">
+                <div class="stat-box">
+                    <div>Budoucí hodnota</div>
+                    <div class="stat-value" id="resNominal">0 Kč</div>
+                </div>
+                <div class="stat-box" style="background: #fef2f2;">
+                    <div>Reálná hodnota (inflace)</div>
+                    <div class="stat-value" id="resReal" style="color: #dc2626;">0 Kč</div>
+                </div>
+            </div>
+            <canvas id="myChart"></canvas>
+        </div>
+    </div>
+</div>
+
+<script>
+let chart;
+
+function calculate() {
+    const initial = parseFloat(document.getElementById('initial').value);
+    let monthly = parseFloat(document.getElementById('monthly').value);
+    const years = parseInt(document.getElementById('years').value);
+    const rate = parseFloat(document.getElementById('return').value) / 100;
+    const inflation = parseFloat(document.getElementById('inflation').value) / 100;
+    const freq = parseInt(document.getElementById('frequency').value);
+    const stepYears = parseInt(document.getElementById('stepYears').value);
+    const stepAmount = parseFloat(document.getElementById('stepAmount').value);
+
+    let labels = [];
+    let dataNominal = [];
+    let dataReal = [];
+    
+    let currentNominal = initial;
+    let currentReal = initial;
+    let totalInvested = initial;
+
+    for (let y = 0; y <= years; y++) {
+        labels.push("Rok " + y);
+        dataNominal.push(Math.round(currentNominal));
+        dataReal.push(Math.round(currentReal));
+
+        if (y < years) {
+            // Navýšení příspěvku (Step-up)
+            if (y > 0 && y % stepYears === 0) {
+                monthly += stepAmount;
+            }
+
+            // Výpočet za jeden rok po měsících
+            for (let m = 0; m < 12; m++) {
+                currentNominal += monthly;
+                // Úročení dle frekvence
+                if (12 / freq === (m + 1) % (12 / freq) || freq === 12) {
+                    currentNominal *= (1 + rate / freq);
+                }
+                // Inflace se počítá průběžně pro reálnou hodnotu
+                currentReal = currentNominal / Math.pow(1 + inflation, y + (m+1)/12);
+            }
+        }
+    }
+
+    updateChart(labels, dataNominal, dataReal);
+    document.getElementById('resNominal').innerText = dataNominal[years].toLocaleString() + " Kč";
+    document.getElementById('resReal').innerText = dataReal[years].toLocaleString() + " Kč";
+}
+
+function updateChart(labels, nominal, real) {
+    if (chart) chart.destroy();
+    const ctx = document.getElementById('myChart').getContext('2d');
+    chart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: labels,
+            datasets: [{
+                label: 'Nominální hodnota',
+                data: nominal,
+                borderColor: '#2563eb',
+                backgroundColor: 'rgba(37, 99, 235, 0.1)',
+                fill: true,
+                tension: 0.3
+            }, {
+                label: 'Reálná hodnota (očištěná o inflaci)',
+                data: real,
+                borderColor: '#dc2626',
+                borderDash: [5, 5],
+                fill: false,
+                tension: 0.3
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { position: 'bottom' } },
+            scales: { y: { beginAtZero: true } }
+        }
+    });
+}
+
+// První výpočet při načtení
+calculate();
+</script>
+
+</body>
+</html>
